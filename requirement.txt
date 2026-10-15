@@ -2,9 +2,25 @@ python --version 3.11.9
 streamlit
 langchain
 langchain-core
+langchain-community
 langchain-google genai
 langchain-huggingface
 
 faiss-cpu
 PyPDF2
 pandas
+wikipedia
+
+sentence-transformers
+transformers
+torch
+torchvision
+torchaudio
+accelerate
+
+huggingface-hub
+protobuf
+
+google-ai-generativelanguage
+
+pip install -r requirements.txt
