@@ -199,7 +199,17 @@ Every package below is imported by `app.py` unless marked otherwise.
 
 ## Major Development Challenges
 
+<p align="center">
+<img src="assets/challenges/challenges-overview.png" alt="Overview of the five challenges: what was addressed and what is still open" width="880">
+</p>
+
+Each challenge below has a small diagram of the mechanism involved. Diagrams marked *schematic* illustrate behaviour found in the code and are not to scale; the compatibility diagram shows measured results.
+
 ### 1. RAG Pipeline and Document Retrieval
+
+<p align="center">
+<img src="assets/challenges/c1-rag-retrieval.gif" alt="Pages are joined without a separator, text is split into overlapping 1200-character chunks, and the top 5 chunks are retrieved" width="880">
+</p>
 
 - **Problem.** Getting the right passages back for a question across PDFs with very different layouts.
 - **Why it occurs.** `get_pdf_text()` appends each page's text with no separator, so the last word of one page can fuse with the first word of the next. The combined text is then split into chunks that carry no page or file metadata, and retrieval always returns a fixed five chunks regardless of the question.
@@ -210,6 +220,10 @@ Every package below is imported by `app.py` unless marked otherwise.
 
 ### 2. Gemini API Token Consumption and Cost
 
+<p align="center">
+<img src="assets/challenges/c2-gemini-requests.gif" alt="One question triggers two Gemini requests: one for the answer and one for follow-up suggestions" width="880">
+</p>
+
 - **Problem.** One question can trigger two Gemini requests.
 - **Why it occurs.** The answer call sends the prompt, the question and up to 5 × 1200 characters of retrieved context. A second call, `get_keyword_suggestions()`, then asks Gemini for six follow-up suggestions from the question and the first 600 characters of the answer.
 - **Impact.** Request count and latency per question roughly double, and both requests count against the API key's rate limits and billing. No token totals or costs have been measured for this project, so none are stated here.
@@ -217,6 +231,10 @@ Every package below is imported by `app.py` unless marked otherwise.
 - **Still open.** Make suggestions optional or on demand, cache results per question, or derive suggestions without a second model call; record `usage_metadata` to measure real consumption.
 
 ### 3. LangChain and FAISS Compatibility
+
+<p align="center">
+<img src="assets/challenges/c3-version-compatibility.gif" alt="Measured import results: three legacy imports resolve on langchain 0.3.30 and fail on langchain 1.5.2" width="880">
+</p>
 
 - **Problem.** The LangChain ecosystem was split into several packages and moved APIs between major versions.
 - **Why it occurs.** `app.py` imports from three legacy modules: `langchain.text_splitter`, `langchain.chains` (for `load_qa_chain`) and `langchain.prompts`. With the committed, unpinned `requirement.txt` and a fresh Python 3.11 environment, pip resolves LangChain 1.5.2, and all three imports fail with `ModuleNotFoundError`. The requirements file also contains lines pip cannot parse.
@@ -226,6 +244,10 @@ Every package below is imported by `app.py` unless marked otherwise.
 
 ### 4. Answer Accuracy and Hallucination Control
 
+<p align="center">
+<img src="assets/challenges/c4-grounding.gif" alt="The prompt restricts Gemini to retrieved context with a fixed fallback reply, but this is not enforced by code" width="880">
+</p>
+
 - **Problem.** A language model can produce fluent statements that the uploaded documents do not support.
 - **Why it occurs.** The model has broad prior knowledge, and if retrieval misses the relevant chunk it may answer from that knowledge instead.
 - **Impact.** Users cannot always tell whether an answer came from their document.
@@ -234,6 +256,10 @@ Every package below is imported by `app.py` unless marked otherwise.
 - **Still open.** Page-level source citations, showing the retrieved chunks next to the answer, and a retrieval evaluation set. None of these exist today.
 
 ### 5. Streamlit Session Management and Repeated Processing
+
+<p align="center">
+<img src="assets/challenges/c5-streamlit-reruns.gif" alt="Each Streamlit rerun reloads the embedding model and FAISS index and may repeat both Gemini calls, while session state persists" width="880">
+</p>
 
 - **Problem.** Streamlit re-runs the whole script on every interaction, which repeats expensive work.
 - **Why it occurs.** From reading the code: `HuggingFaceEmbeddings(...)` is constructed and `FAISS.load_local(...)` is called inside the query block on every run, with no caching. The query block also runs whenever the question box is non-empty, so a rerun triggered by another control can repeat retrieval and both Gemini calls and append another history entry. This is inferred from the code and has not been profiled.
@@ -289,6 +315,8 @@ Lexis-Document-Intelligence-Platform/
 │   ├── lexis-intro-optimized.gif       # README hero animation
 │   ├── lexis-rag-workflow.gif          # Indexing and querying workflow animation
 │   ├── lexis-application-walkthrough.gif  # Captures of the running interface
+│   ├── lexis-footer.gif                # Closing banner
+│   ├── challenges/                     # Overview card and one diagram per challenge
 │   └── tech/                           # Technology tiles used in the Tech Stack section
 └── README.md
 ```
@@ -306,3 +334,9 @@ Released under the [Apache License 2.0](LICENSE).
 **Ruturaj Shital Mankapure** — [github.com/ruturaj-018](https://github.com/ruturaj-018)
 
 Repository: [Lexis-Document-Intelligence-Platform](https://github.com/ruturaj-018/Lexis-Document-Intelligence-Platform)
+
+<p align="center">
+<img src="assets/lexis-footer.gif" alt="Lexis — Turn complex documents into meaningful answers" width="880">
+</p>
+
+<p align="center"><sub><a href="#lexis">Back to top</a></sub></p>
