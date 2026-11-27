@@ -154,12 +154,10 @@ source venv/bin/activate
 
 ```bash
 python -m pip install --upgrade pip
-pip install streamlit "langchain<1.0" "langchain-core<1.0" "langchain-community<0.4" \
-  "langchain-google-genai<3" "langchain-huggingface<1.0" \
-  faiss-cpu PyPDF2 pandas sentence-transformers
+pip install -r requirement.txt
 ```
 
-> **Why not `pip install -r requirement.txt`?** As committed, that file does not install cleanly: its first line (`python --version 3.11.9`) and the `langchain-google genai` line are not valid requirements, and `langchain` is unpinned. An unpinned install currently resolves to LangChain 1.x, where three of the imports in `app.py` no longer exist. The command above keeps LangChain below 1.0. See [challenge 3](#3-langchain-and-faiss-compatibility).
+`requirement.txt` keeps LangChain below 1.0 on purpose: `app.py` uses imports that were removed in LangChain 1.x. See [challenge 3](#3-langchain-and-faiss-compatibility).
 
 The embedding model is downloaded from Hugging Face the first time it is used.
 
@@ -195,7 +193,7 @@ Every package below is imported by `app.py` unless marked otherwise.
 | `PyPDF2` | PDF text extraction |
 | `pandas` | Builds the CSV session export |
 
-`requirement.txt` also lists `wikipedia`, `torchvision`, `torchaudio`, `accelerate`, `transformers`, `huggingface-hub`, `protobuf` and `google-ai-generativelanguage`, none of which `app.py` imports. Some (`torch`, `transformers`, `protobuf`, `google-ai-generativelanguage`) arrive as dependencies of the packages above; `wikipedia`, `torchvision` and `torchaudio` are not used by the application.
+`requirement.txt` also lists `torch`, `transformers`, `huggingface-hub`, `protobuf` and `google-ai-generativelanguage`. `app.py` does not import them directly; they support the embedding model and the Gemini client.
 
 ---
 
@@ -222,9 +220,9 @@ Every package below is imported by `app.py` unless marked otherwise.
 
 - **Problem.** The LangChain ecosystem was split into several packages and moved APIs between major versions.
 - **Why it occurs.** `app.py` imports from three legacy modules: `langchain.text_splitter`, `langchain.chains` (for `load_qa_chain`) and `langchain.prompts`. With the committed, unpinned `requirement.txt` and a fresh Python 3.11 environment, pip resolves LangChain 1.5.2, and all three imports fail with `ModuleNotFoundError`. The requirements file also contains lines pip cannot parse.
-- **Impact.** A new user following the old setup cannot start the app.
-- **What was done.** Verified on Python 3.11 that `langchain<1.0` (0.3.30), `langchain-community` 0.3.31, `langchain-google-genai` 2.1.12 and `langchain-huggingface` 0.3.1 import cleanly, pass `pip check`, round-trip a FAISS index through `save_local` / `load_local`, and construct the QA chain. That test used a stand-in embedding and a dummy key; it did not download the Hugging Face model or call Gemini. FAISS loading uses `allow_dangerous_deserialization=True`, and the same embedding model is used to save and load so vector dimensions match.
-- **Still open.** Fix and pin `requirement.txt`, and migrate off `load_qa_chain`, which LangChain reports as deprecated.
+- **Impact.** A new user following the original setup could not start the app.
+- **What was done.** `requirement.txt` was corrected: the invalid lines were removed and the LangChain packages were bounded below 1.0. Verified on Python 3.11 that `langchain<1.0` (0.3.30), `langchain-community` 0.3.31, `langchain-google-genai` 2.1.12 and `langchain-huggingface` 0.3.1 import cleanly, pass `pip check`, round-trip a FAISS index through `save_local` / `load_local`, and construct the QA chain. That test used a stand-in embedding and a dummy key; it did not download the Hugging Face model or call Gemini. FAISS loading uses `allow_dangerous_deserialization=True`, and the same embedding model is used to save and load so vector dimensions match.
+- **Still open.** Exact version pins or a lock file (the current bounds are ranges), and migrating off `load_qa_chain`, which LangChain reports as deprecated.
 
 ### 4. Answer Accuracy and Hallucination Control
 
@@ -268,7 +266,7 @@ None of the following is implemented yet.
 - [ ] Retrieval evaluation with a fixed question set
 - [ ] Cached embedding model and index loading
 - [ ] Optional or on-demand follow-up suggestions to cut Gemini requests
-- [ ] A corrected, pinned `requirement.txt`
+- [ ] Exact version pins or a lock file for `requirement.txt`
 - [ ] Migration from `load_qa_chain` to current LangChain APIs
 - [ ] Better PDF extraction (page separators) and OCR for scanned documents
 - [ ] Stronger error handling for empty or unreadable PDFs
@@ -284,11 +282,11 @@ None of the following is implemented yet.
 Lexis-Document-Intelligence-Platform/
 ├── app.py                              # Streamlit application: UI and the full RAG pipeline
 ├── main.py                             # Optional terminal launcher (venv + Streamlit, then runs app.py)
-├── requirement.txt                     # Dependency list (see Installation for known issues)
+├── requirement.txt                     # Dependencies (LangChain kept below 1.0)
+├── LICENSE                             # Apache License 2.0
 ├── faiss_index/                        # Generated FAISS index, rewritten on every Analyse
 ├── assets/
-│   ├── lexis-intro.gif                 # Original intro animation (72 MB)
-│   ├── lexis-intro-optimized.gif       # README hero, same animation at 720 px
+│   ├── lexis-intro-optimized.gif       # README hero animation
 │   ├── lexis-rag-workflow.gif          # Indexing and querying workflow animation
 │   ├── lexis-application-walkthrough.gif  # Captures of the running interface
 │   └── tech/                           # Technology tiles used in the Tech Stack section
@@ -297,8 +295,14 @@ Lexis-Document-Intelligence-Platform/
 
 ---
 
+## License
+
+Released under the [Apache License 2.0](LICENSE).
+
+---
+
 ## Author
 
-**Ruturaj Mankapure** — [github.com/ruturaj-018](https://github.com/ruturaj-018)
+**Ruturaj Shital Mankapure** — [github.com/ruturaj-018](https://github.com/ruturaj-018)
 
 Repository: [Lexis-Document-Intelligence-Platform](https://github.com/ruturaj-018/Lexis-Document-Intelligence-Platform)
