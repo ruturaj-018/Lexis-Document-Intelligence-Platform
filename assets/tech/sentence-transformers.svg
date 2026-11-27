@@ -1,10 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 44 44" role="img" aria-label="Sentence Transformers (monogram)">
-  <title>Sentence Transformers (monogram)</title>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2A30"/><stop offset="1" stop-color="#141417"/></linearGradient>
-    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-  </defs>
-  <rect x="0.5" y="0.5" width="43" height="43" rx="10" fill="url(#bg)" stroke="#3A3A42"/>
-  <rect x="1.5" y="1.5" width="41" height="20" rx="9" fill="url(#sh)"/>
-  <text x="22" y="22" text-anchor="middle" dominant-baseline="central" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="15" letter-spacing="0.3" fill="#D4AF37">ST</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect x="2" y="2" width="60" height="60" rx="13" fill="#17191f" stroke="#343842"/>
+<text x="32" y="38" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#f3c84b">ST</text>
+<path d="M17 44h30" stroke="#777b86" stroke-width="1.5"/>
 </svg>

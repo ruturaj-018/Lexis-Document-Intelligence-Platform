@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 44 44" role="img" aria-label="PyPDF2 (monogram)">
-  <title>PyPDF2 (monogram)</title>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A2A30"/><stop offset="1" stop-color="#141417"/></linearGradient>
-    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-  </defs>
-  <rect x="0.5" y="0.5" width="43" height="43" rx="10" fill="url(#bg)" stroke="#3A3A42"/>
-  <rect x="1.5" y="1.5" width="41" height="20" rx="9" fill="url(#sh)"/>
-  <text x="22" y="22" text-anchor="middle" dominant-baseline="central" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="12" letter-spacing="0.3" fill="#D4AF37">PDF</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect x="2" y="2" width="60" height="60" rx="13" fill="#17191f" stroke="#343842"/>
+<path d="M20 13h17l9 9v29H20Z" fill="#f2c84b"/>
+<path d="M37 13v10h9" fill="none" stroke="#8c6b20" stroke-width="2"/>
+<text x="32" y="39" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#302611">PDF</text>
 </svg>
