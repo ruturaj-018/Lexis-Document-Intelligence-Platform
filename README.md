@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/lexis-intro-optimized.gif" alt="Lexis — Document Intelligence Platform" width="720">
+<img src="assets/lexis-intro-optimized.gif" alt="Lexis — Document Intelligence Platform" width="100%">
 
 # Lexis
 
