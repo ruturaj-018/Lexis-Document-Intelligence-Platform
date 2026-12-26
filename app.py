@@ -2,8 +2,8 @@ import streamlit as st
 from PyPDF2 import PdfReader
 import pandas as pd
 import base64
-import os
 import asyncio
+import json
 import re
 from datetime import datetime
 
@@ -19,403 +19,265 @@ try:
 except RuntimeError:
     asyncio.set_event_loop(asyncio.new_event_loop())
 
-# ─────────────────────────────────────────────
-# PAGE CONFIG
-# ─────────────────────────────────────────────
+MODEL_NAME = "gemini-3.5-flash-lite"
+API_KEY_URL = "https://aistudio.google.com/apikey"
+
+
 st.set_page_config(
     page_title="Lexis · Intelligent Document Intelligence",
     page_icon="◈",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",  # open on desktop, closed on phones
 )
 
-# ─────────────────────────────────────────────
-# GLOBAL CSS  –  UI8 Dubai luxury dark theme
-# ─────────────────────────────────────────────
+for key, default in [
+    ("conversation_history", []),
+    ("last_keywords", []),
+    ("pending_question", None),
+    ("vector_store", None),
+    ("theme", "dark"),
+]:
+    if key not in st.session_state:
+        st.session_state[key] = default
+
+
+def toggle_theme():
+    st.session_state.theme = "light" if st.session_state.theme == "dark" else "dark"
+
+
+def queue_question(question):
+    st.session_state.pending_question = question
+
+
+def clear_session():
+    st.session_state.conversation_history = []
+    st.session_state.last_keywords = []
+    st.session_state.pending_question = None
+    st.session_state.vector_store = None
+
+
+THEMES = {
+    "dark": """
+        color-scheme: dark;
+        --bg: #08080f;
+        --panel: #0c0b14;
+        --surface: #12111b;
+        --field: #15141f;
+        --text: #e8e2d2;
+        --muted: rgba(215,200,160,.66);
+        --accent: #d4aa60;
+        --accent-soft: rgba(212,170,96,.09);
+        --border: rgba(212,170,96,.26);
+        --user: #a9bdf5;
+        --glow: rgba(180,140,80,.13);
+    """,
+    "light": """
+        color-scheme: light;
+        --bg: #faf7f0;
+        --panel: #f2ede1;
+        --surface: #ffffff;
+        --field: #ffffff;
+        --text: #25211a;
+        --muted: #6b614c;
+        --accent: #8a6420;
+        --accent-soft: rgba(138,100,32,.09);
+        --border: rgba(138,100,32,.28);
+        --user: #3550a8;
+        --glow: rgba(212,170,96,.18);
+    """,
+}
+
+st.markdown(f"<style>:root {{ {THEMES[st.session_state.theme]} }}</style>", unsafe_allow_html=True)
+
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap');
 
-/* ── Reset & base ── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+*, *::before, *::after { box-sizing: border-box; }
 
-html, body, [data-testid="stAppViewContainer"] {
-    background: #08080f !important;
-    color: #e8e6e0 !important;
+html, body, .stApp, [data-testid="stAppViewContainer"] {
+    background: var(--bg) !important;
+    color: var(--text) !important;
     font-family: 'DM Sans', sans-serif !important;
 }
-
 [data-testid="stAppViewContainer"] {
-    background:
-        radial-gradient(ellipse 80% 60% at 50% -10%, rgba(180,140,80,.13) 0%, transparent 70%),
-        radial-gradient(ellipse 60% 40% at 100% 100%, rgba(100,80,180,.07) 0%, transparent 60%),
-        #08080f !important;
+    background: radial-gradient(ellipse 80% 60% at 50% -10%, var(--glow) 0%, transparent 70%), var(--bg) !important;
+}
+[data-testid="stMain"], [data-testid="stMainBlockContainer"] { background: transparent !important; }
+[data-testid="stMainBlockContainer"] { max-width: 900px !important; }
+
+/* ── Streamlit chrome ── */
+#MainMenu, footer { visibility: hidden !important; }
+header[data-testid="stHeader"] { visibility: hidden !important; background: transparent !important; }
+[data-testid="stExpandSidebarButton"], [data-testid="stExpandSidebarButton"] *,
+[data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapsedControl"] *,
+[data-testid="collapsedControl"], [data-testid="collapsedControl"] *,
+[data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapseButton"] * {
+    visibility: visible !important;
+    color: var(--accent) !important;
 }
 
-/* hide streamlit chrome */
-#MainMenu, footer, header { visibility: hidden !important; }
-[data-testid="collapsedControl"] { color: #a89060 !important; }
-[data-testid="collapsedControl"] { color: #a89060 !important; }
-[data-testid="collapsedControl"] { display: none !important; }
-             
+/* ── Top-right controls ── */
+.st-key-topbar {
+    position: fixed;
+    top: .7rem;
+    right: 1rem;
+    z-index: 999991;
+    width: auto !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: .5rem !important;
+}
+.st-key-topbar > div { width: auto !important; }
+
 /* ── Sidebar ── */
 [data-testid="stSidebar"] {
-    min-width: 320px !important;
-    max-width: 320px !important;
-    width: 320px !important;
-    transform: none !important;
-    visibility: visible !important;
-    display: block !important;
-    background: rgba(12,11,20,.95) !important;
-    border-right: 1px solid rgba(180,140,60,.14) !important;
-    backdrop-filter: blur(20px);
+    background: var(--panel) !important;
+    border-right: 1px solid var(--border) !important;
 }
-
-/* hide collapse button completely */
-[data-testid="collapsedControl"] {
-    display: none !important;
+[data-testid="stSidebar"][aria-expanded="true"],
+[data-testid="stSidebar"][data-collapsed="false"] {
+    min-width: min(320px, 88vw) !important;
+    max-width: min(320px, 88vw) !important;
+    width: min(320px, 88vw) !important;
 }
-                        
-/* ── Wordmark ── */
 .lexis-wordmark {
     font-family: 'Playfair Display', serif;
     font-size: 1.6rem;
     font-weight: 600;
-    letter-spacing: .04em;
-    color: #d4aa60;
-    display: flex;
-    align-items: center;
-    gap: .5rem;
-    margin-bottom: .25rem;
-    animation: fadeSlideDown .6s ease both;
+    color: var(--accent);
 }
-.lexis-tagline {
-    font-size: .72rem;
-    font-weight: 300;
+.lexis-tagline, .sidebar-label {
+    font-size: .68rem;
     letter-spacing: .18em;
     text-transform: uppercase;
-    color: rgba(200,185,150,.45);
-    margin-bottom: 2rem;
-    animation: fadeSlideDown .7s ease both;
+    color: var(--muted);
 }
-.diamond { color: #d4aa60; font-size: 1.1rem; }
+.sidebar-label { margin-top: 1rem; }
 
-/* ── Section labels ── */
-.sidebar-label {
-    font-size: .68rem;
-    font-weight: 500;
-    letter-spacing: .2em;
-    text-transform: uppercase;
-    color: rgba(200,185,140,.38);
-    margin: 1.6rem 0 .6rem;
-}
+/* ── Text, labels, radio ── */
+[data-testid="stWidgetLabel"] *, [data-testid="stRadio"] label *,
+[data-testid="stMarkdownContainer"], [data-testid="stSpinner"] * { color: var(--text) !important; }
 
 /* ── Inputs ── */
-[data-testid="stTextInput"] input,
-.stTextInput input {
-    background: rgba(255,255,255,.035) !important;
-    border: 1px solid rgba(180,150,70,.2) !important;
-    border-radius: 10px !important;
-    color: #e0d8c8 !important;
-    font-family: 'JetBrains Mono', monospace !important;
-    font-size: .82rem !important;
-    padding: .65rem 1rem !important;
-    transition: border-color .25s, box-shadow .25s;
+[data-testid="stTextInput"] div:has(> input),
+[data-testid="stTextInput"] [data-baseweb="input"],
+[data-testid="stTextInputRootElement"] {
+    background: var(--field) !important;
+    border-color: var(--border) !important;
 }
-[data-testid="stTextInput"] input:focus {
-    border-color: rgba(212,170,96,.55) !important;
-    box-shadow: 0 0 0 3px rgba(212,170,96,.08) !important;
-    outline: none !important;
+[data-testid="stTextInput"] input, [data-testid="stTextInput"] button {
+    background: transparent !important;
+    color: var(--text) !important;
 }
-[data-testid="stTextInput"] label,
-.stTextInput label {
-    font-size: .72rem !important;
-    letter-spacing: .12em !important;
-    text-transform: uppercase !important;
-    color: rgba(200,185,140,.5) !important;
-    margin-bottom: .4rem !important;
-}
+input::placeholder, textarea::placeholder { color: var(--muted) !important; opacity: 1 !important; }
 
 /* ── File uploader ── */
-[data-testid="stFileUploader"] {
-    border: 1px dashed rgba(212,170,96,.22) !important;
-    border-radius: 12px !important;
-    background: rgba(212,170,96,.025) !important;
-    padding: 1rem !important;
-    transition: border-color .25s;
+[data-testid="stFileUploaderDropzone"] {
+    background: var(--field) !important;
+    border: 1px dashed var(--border) !important;
 }
-[data-testid="stFileUploader"]:hover {
-    border-color: rgba(212,170,96,.45) !important;
-}
-[data-testid="stFileUploader"] label {
-    color: rgba(200,185,140,.6) !important;
-    font-size: .78rem !important;
-}
+[data-testid="stFileUploader"] * { color: var(--text) !important; }
+[data-testid="stFileUploader"] button { background: var(--surface) !important; border-color: var(--border) !important; }
+[data-testid="stFileChip"], [data-testid="stFileUploaderFile"] { background: var(--surface) !important; }
 
-/* ── Buttons ── */
-.stButton > button {
-    background: transparent !important;
-    border: 1px solid rgba(212,170,96,.35) !important;
-    color: #d4aa60 !important;
-    font-family: 'DM Sans', sans-serif !important;
-    font-size: .78rem !important;
-    font-weight: 500 !important;
-    letter-spacing: .1em !important;
-    text-transform: uppercase !important;
+/* ── Alerts ── */
+[data-testid="stAlertContainer"] { background: var(--accent-soft) !important; border: 1px solid var(--border); }
+[data-testid="stAlertContainer"] * { color: var(--text) !important; }
+
+/* ── Buttons & links ── */
+.stButton > button, [data-testid="stLinkButton"] a, .download-btn {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
     border-radius: 8px !important;
-    padding: .55rem 1.2rem !important;
-    transition: all .22s ease !important;
+    color: var(--accent) !important;
+    font-size: .76rem !important;
+    text-decoration: none !important;
+    min-height: 2.3rem;
+    padding: .4rem .85rem !important;
 }
-.stButton > button:hover {
-    background: rgba(212,170,96,.1) !important;
-    border-color: rgba(212,170,96,.7) !important;
-    box-shadow: 0 0 18px rgba(212,170,96,.12) !important;
-    transform: translateY(-1px) !important;
+.stButton > button *, [data-testid="stLinkButton"] a * { color: var(--accent) !important; font-size: .76rem !important; }
+.stButton > button:hover, [data-testid="stLinkButton"] a:hover, .download-btn:hover {
+    border-color: var(--accent) !important;
 }
-.stButton > button:active { transform: translateY(0) !important; }
+.stButton > button[kind="primary"] { background: var(--accent-soft) !important; border-color: var(--accent) !important; }
+.stButton > button:disabled { opacity: .5; }
+.download-btn { display: inline-flex; align-items: center; }
 
-/* Process primary button */
-.stButton > button[kind="primary"] {
-    background: linear-gradient(135deg, rgba(212,170,96,.2), rgba(180,130,60,.35)) !important;
-    border-color: rgba(212,170,96,.6) !important;
+/* ── Chat input bar ── */
+[data-testid="stBottom"], [data-testid="stBottom"] > div,
+[data-testid="stBottomBlockContainer"] { background: var(--bg) !important; }
+[data-testid="stBottomBlockContainer"] { max-width: 900px !important; }
+[data-testid="stChatInput"] > div {
+    background: var(--field) !important;
+    border: 1px solid var(--border) !important;
 }
+[data-testid="stChatInput"] div { background-color: transparent !important; }
+[data-testid="stChatInput"] textarea { color: var(--text) !important; caret-color: var(--accent); }
+[data-testid="stChatInput"] button { color: var(--accent) !important; }
 
-/* ── Radio ── */
-[data-testid="stRadio"] label {
-    color: rgba(200,185,150,.6) !important;
-    font-size: .78rem !important;
-}
-[data-testid="stRadio"] > div { gap: .5rem !important; }
-
-/* ── Main header ── */
-.main-header {
-    text-align: center;
-    padding: 3.5rem 0 2.5rem;
-    animation: fadeSlideDown .8s ease both;
-}
+/* ── Header & stats ── */
+.main-header { text-align: center; padding: 1.5rem 0 2rem; }
 .main-title {
     font-family: 'Playfair Display', serif;
-    font-size: clamp(2.4rem, 5vw, 3.6rem);
+    font-size: clamp(2rem, 7vw, 3.4rem);
     font-weight: 600;
-    color: #e8e0cc;
     line-height: 1.15;
-    letter-spacing: -.01em;
+    color: var(--text);
 }
-.main-title em {
-    font-style: italic;
-    color: #d4aa60;
-}
+.main-title em { font-style: italic; color: var(--accent); }
 .main-subtitle {
     margin-top: .9rem;
-    font-size: .85rem;
-    font-weight: 300;
-    letter-spacing: .22em;
-    text-transform: uppercase;
-    color: rgba(200,185,140,.4);
-}
-.header-rule {
-    width: 60px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, #d4aa60, transparent);
-    margin: 1.4rem auto 0;
-}
-
-/* ── Query input card ── */
-.query-wrap {
-    max-width: 820px;
-    margin: 0 auto 2.5rem;
-    animation: fadeSlideUp .7s .2s ease both;
-}
-.query-label {
-    font-size: .7rem;
-    letter-spacing: .2em;
-    text-transform: uppercase;
-    color: rgba(200,185,140,.4);
-    margin-bottom: .6rem;
-}
-
-/* ── Response card ── */
-.response-card {
-    max-width: 820px;
-    margin: 0 auto 1.6rem;
-    background: rgba(255,255,255,.028);
-    border: 1px solid rgba(212,170,96,.12);
-    border-radius: 16px;
-    overflow: hidden;
-    animation: fadeSlideUp .5s ease both;
-}
-.response-header {
-    display: flex;
-    align-items: center;
-    gap: .75rem;
-    padding: .9rem 1.4rem;
-    border-bottom: 1px solid rgba(212,170,96,.08);
-    background: rgba(212,170,96,.04);
-}
-.response-role {
-    font-size: .68rem;
-    font-weight: 500;
+    font-size: .78rem;
     letter-spacing: .18em;
     text-transform: uppercase;
+    color: var(--muted);
 }
-.role-user { color: rgba(180,200,255,.6); }
-.role-assistant { color: #d4aa60; }
-.role-dot {
-    width: 6px; height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    display: inline-block;
-}
-.response-body {
-    padding: 1.3rem 1.6rem;
-    font-size: .92rem;
-    line-height: 1.75;
-    color: #ddd5c0;
-}
-
-/* ── Keyword suggestions ── */
-.keywords-wrap {
-    max-width: 820px;
-    margin: 0 auto 2.5rem;
-    animation: fadeSlideUp .6s .1s ease both;
-}
-.keywords-title {
-    font-size: .68rem;
-    letter-spacing: .2em;
-    text-transform: uppercase;
-    color: rgba(200,185,140,.35);
-    margin-bottom: .75rem;
-}
-.keywords-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .5rem;
-}
-.keyword-chip {
-    display: inline-block;
-    padding: .42rem 1rem;
-    border: 1px solid rgba(212,170,96,.22);
-    border-radius: 100px;
-    font-size: .76rem;
-    color: rgba(212,170,96,.8);
-    background: rgba(212,170,96,.04);
-    cursor: pointer;
-    transition: all .2s;
-    font-family: 'DM Sans', sans-serif;
-}
-.keyword-chip:hover {
-    background: rgba(212,170,96,.12);
-    border-color: rgba(212,170,96,.55);
-    transform: translateY(-1px);
-}
-
-/* ── Stats bar ── */
-.stats-bar {
-    display: flex;
-    gap: 2rem;
-    justify-content: center;
-    margin: 0 auto 3rem;
-    max-width: 820px;
-    animation: fadeSlideUp .7s .3s ease both;
-}
+.stats-bar { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: center; margin-bottom: 1.5rem; }
 .stat-item { text-align: center; }
-.stat-num {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.5rem;
-    color: #d4aa60;
-    display: block;
+.stat-num { display: block; font-family: 'Playfair Display', serif; font-size: 1.5rem; color: var(--accent); }
+.stat-label { font-size: .65rem; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+/* ── Chat messages ── */
+[class*="st-key-msg_"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1rem 1.3rem;
+    overflow-wrap: anywhere;
 }
-.stat-label {
-    font-size: .65rem;
-    letter-spacing: .18em;
-    text-transform: uppercase;
-    color: rgba(200,185,140,.35);
-}
+[class*="st-key-msg_"] pre, [class*="st-key-msg_"] table { max-width: 100%; overflow-x: auto; }
+[class*="st-key-msg_"] code, [class*="st-key-msg_"] pre { background: var(--accent-soft) !important; color: var(--text) !important; }
+.response-role { font-size: .68rem; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; }
+.role-user { color: var(--user); }
+.role-assistant { color: var(--accent); }
+
+/* ── Suggested questions ── */
+.keywords-title { font-size: .68rem; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.st-key-chips { display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; gap: .5rem !important; }
+.st-key-chips > div { width: auto !important; max-width: 100%; }
+.st-key-chips button { border-radius: 100px !important; }
+.st-key-chips button * { white-space: normal !important; text-align: left; }
 
 /* ── Empty state ── */
-.empty-state {
-    max-width: 480px;
-    margin: 3rem auto;
-    text-align: center;
-    opacity: .55;
-    animation: pulse 3s ease-in-out infinite;
-}
-.empty-icon {
-    font-size: 3rem;
-    margin-bottom: 1.2rem;
-    display: block;
-}
-.empty-text {
-    font-size: .85rem;
-    line-height: 1.6;
-    color: rgba(200,185,140,.5);
-}
+.empty-state { max-width: 480px; margin: 2rem auto; text-align: center; font-size: .85rem; color: var(--muted); }
 
-/* ── Download link ── */
-.download-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: .5rem;
-    padding: .55rem 1.2rem;
-    border: 1px solid rgba(212,170,96,.3);
-    border-radius: 8px;
-    color: #d4aa60 !important;
-    text-decoration: none !important;
-    font-size: .76rem;
-    letter-spacing: .1em;
-    text-transform: uppercase;
-    background: transparent;
-    transition: all .22s;
-}
-.download-btn:hover {
-    background: rgba(212,170,96,.1);
-    border-color: rgba(212,170,96,.6);
-}
-
-/* ── Spinner ── */
-[data-testid="stSpinner"] { color: #d4aa60 !important; }
-
-/* ── Success / Warning ── */
-.stSuccess, .stWarning { border-radius: 10px !important; }
-
-/* ── Scrollbar ── */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(212,170,96,.2); border-radius: 2px; }
-
-/* ── Divider ── */
-hr { border-color: rgba(212,170,96,.1) !important; }
-
-/* ── Keyframes ── */
-@keyframes fadeSlideDown {
-    from { opacity: 0; transform: translateY(-18px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes fadeSlideUp {
-    from { opacity: 0; transform: translateY(18px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes pulse {
-    0%, 100% { opacity: .45; }
-    50%       { opacity: .65; }
-}
-@keyframes shimmer {
-    0%   { background-position: -200% center; }
-    100% { background-position:  200% center; }
-}
-.shimmer {
-    background: linear-gradient(90deg, rgba(212,170,96,.1) 25%, rgba(212,170,96,.3) 50%, rgba(212,170,96,.1) 75%);
-    background-size: 200% auto;
-    animation: shimmer 2s linear infinite;
-    border-radius: 6px;
+/* ── Phones ── */
+@media (max-width: 640px) {
+    .st-key-topbar { top: .5rem; right: .5rem; gap: .35rem !important; }
+    /* the open sidebar covers the screen on phones, so tuck the buttons away behind it */
+    .stApp:has([data-testid="stSidebar"][data-collapsed="false"]) .st-key-topbar { display: none !important; }
+    .st-key-topbar a, .st-key-topbar button { padding: .3rem .6rem !important; }
+    [data-testid="stMainBlockContainer"] { padding-left: 1rem !important; padding-right: 1rem !important; }
+    [data-testid="stBottomBlockContainer"] { padding: .5rem 1rem 1rem !important; }
+    .main-subtitle { letter-spacing: .08em; font-size: .7rem; }
+    .stats-bar { gap: .75rem 1.25rem; }
+    [class*="st-key-msg_"] { padding: .85rem 1rem; }
 }
 </style>
 """, unsafe_allow_html=True)
 
-
-# ─────────────────────────────────────────────
-# HELPERS
-# ─────────────────────────────────────────────
 
 def get_pdf_text(pdf_docs):
     text = ""
@@ -433,11 +295,14 @@ def get_text_chunks(text):
     return splitter.split_text(text)
 
 
+@st.cache_resource
+def get_embeddings():
+    return HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+
+
 def get_vector_store(text_chunks):
-    embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-    vector_store = FAISS.from_texts(text_chunks, embedding=embeddings)
-    vector_store.save_local("faiss_index")
-    return vector_store
+    # kept in memory per visitor, so one person's documents are never served to another
+    return FAISS.from_texts(text_chunks, embedding=get_embeddings())
 
 
 def get_qa_chain(api_key):
@@ -448,6 +313,9 @@ If the information is not present in the context, respond with:
 "This detail is not available within the uploaded documents."
 Never fabricate information.
 
+Earlier conversation (use it only to understand what the question refers to):
+{history}
+
 Context:
 {context}
 
@@ -456,13 +324,25 @@ Question:
 
 Provide a clear, detailed, and professionally worded answer:
 """
-    model = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
-        temperature=0.3,
-        google_api_key=api_key,
-    )
-    prompt = PromptTemplate(template=prompt_template, input_variables=["context", "question"])
+    model = ChatGoogleGenerativeAI(model=MODEL_NAME, google_api_key=api_key)
+    prompt = PromptTemplate(template=prompt_template, input_variables=["context", "question", "history"])
     return load_qa_chain(model, chain_type="stuff", prompt=prompt)
+
+
+def answer_question(api_key, question):
+    store = st.session_state.vector_store
+    recent = st.session_state.conversation_history[-3:]
+    history = "\n".join(f"Q: {q}\nA: {a[:600]}" for q, a, *_ in recent) or "None"
+
+    docs = store.similarity_search(question, k=5)
+    if recent:  # helps with follow-ups such as "tell me more about that"
+        seen = {d.page_content for d in docs}
+        docs += [d for d in store.similarity_search(recent[-1][0], k=2) if d.page_content not in seen]
+
+    response = get_qa_chain(api_key).invoke(
+        {"input_documents": docs, "question": question, "history": history}
+    )
+    return response["output_text"]
 
 
 def get_keyword_suggestions(api_key, user_question, answer_text):
@@ -478,84 +358,44 @@ Return ONLY a JSON array of 6 strings. Example:
 Do not include any other text or explanation.
 """
     try:
-        model = ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
-            temperature=0.5,
-            google_api_key=api_key,
-        )
-        response = model.invoke(suggestion_prompt)
-        raw = response.content.strip()
-        # strip markdown fences if present
-        raw = re.sub(r"```json|```", "", raw).strip()
-        import json
+        model = ChatGoogleGenerativeAI(model=MODEL_NAME, google_api_key=api_key)
+        content = model.invoke(suggestion_prompt).content
+        if isinstance(content, list):  # newer models can return a list of blocks
+            content = "".join(
+                part if isinstance(part, str) else part.get("text", "") for part in content
+            )
+        raw = re.sub(r"```json|```", "", content).strip()
         suggestions = json.loads(raw)
-        return suggestions[:6] if isinstance(suggestions, list) else []
+        return [str(s) for s in suggestions[:6]] if isinstance(suggestions, list) else []
     except Exception:
         return []
 
 
-def render_message(role: str, content: str):
+def render_message(role: str, content: str, key):
     role_label = "You" if role == "user" else "◈ Lexis"
-    role_class = "role-user" if role == "user" else "role-assistant"
-    st.markdown(f"""
-    <div class="response-card">
-        <div class="response-header">
-            <span class="role-dot {role_class}"></span>
-            <span class="response-role {role_class}">{role_label}</span>
-        </div>
-        <div class="response-body">{content}</div>
-    </div>
-    """, unsafe_allow_html=True)
+    with st.container(key=f"msg_{role}_{key}"):
+        st.markdown(f'<div class="response-role role-{role}">{role_label}</div>', unsafe_allow_html=True)
+        st.markdown(content.replace("$", "\\$"))  # stop prices being read as maths
 
 
-def render_keywords(keywords: list):
-    if not keywords:
-        return
-    chips = "".join(
-        f'<span class="keyword-chip" onclick="void(0)">{kw}</span>'
-        for kw in keywords
+with st.container(key="topbar"):
+    st.link_button("Get Gemini API key ↗", API_KEY_URL)
+    st.button(
+        "☀ Light" if st.session_state.theme == "dark" else "☾ Dark",
+        key="theme_toggle",
+        on_click=toggle_theme,
     )
-    st.markdown(f"""
-    <div class="keywords-wrap">
-        <div class="keywords-title">◦ Suggested Explorations</div>
-        <div class="keywords-grid">{chips}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # Render clickable buttons below (Streamlit-native for interactivity)
-    cols = st.columns(min(3, len(keywords)))
-    for i, kw in enumerate(keywords[:6]):
-        with cols[i % 3]:
-            if st.button(kw, key=f"kw_{i}_{kw[:10]}"):
-                st.session_state.prefill_question = kw
-                st.rerun()
 
 
-# ─────────────────────────────────────────────
-# SESSION STATE
-# ─────────────────────────────────────────────
-for key, default in [
-    ("conversation_history", []),
-    ("last_keywords", []),
-    ("prefill_question", ""),
-    ("processed", False),
-]:
-    if key not in st.session_state:
-        st.session_state[key] = default
-
-
-# ─────────────────────────────────────────────
-# SIDEBAR
-# ─────────────────────────────────────────────
 with st.sidebar:
-    st.markdown('<div class="lexis-wordmark"><span class="diamond">◈</span> Lexis</div>', unsafe_allow_html=True)
+    st.markdown('<div class="lexis-wordmark">◈ Lexis</div>', unsafe_allow_html=True)
     st.markdown('<div class="lexis-tagline">Document Intelligence Platform</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="sidebar-label">AI Model</div>', unsafe_allow_html=True)
-    model_name = st.radio("", ("Google Gemini",), label_visibility="collapsed")
+    st.radio("AI Model", ("Google Gemini",), label_visibility="collapsed")
 
     st.markdown('<div class="sidebar-label">API Credentials</div>', unsafe_allow_html=True)
-    api_key = st.text_input("Google AI API Key", type="password", placeholder="AIza••••••••••••••••")
+    api_key = st.text_input("Google AI API Key", type="password", placeholder="Paste your key")
     if not api_key:
         st.warning("An API key is required to proceed.")
 
@@ -569,27 +409,18 @@ with st.sidebar:
 
     col1, col2 = st.columns(2)
     process_clicked = col1.button("Analyse", type="primary")
-    reset_clicked = col2.button("Clear Session")
+    col2.button("Clear Session", on_click=clear_session)
 
     if process_clicked:
         if pdf_docs and api_key:
             with st.spinner("Indexing corpus…"):
-                raw_text = get_pdf_text(pdf_docs)
-                chunks = get_text_chunks(raw_text)
-                get_vector_store(chunks)
-                st.session_state.processed = True
+                chunks = get_text_chunks(get_pdf_text(pdf_docs))
+                st.session_state.vector_store = get_vector_store(chunks)
             st.success(f"✦ {len(pdf_docs)} document(s) indexed — {len(chunks)} segments")
         elif not api_key:
             st.error("Please enter your API key.")
         else:
             st.error("Please upload at least one PDF.")
-
-    if reset_clicked:
-        st.session_state.conversation_history = []
-        st.session_state.last_keywords = []
-        st.session_state.prefill_question = ""
-        st.session_state.processed = False
-        st.rerun()
 
     # Download history
     if st.session_state.conversation_history:
@@ -606,110 +437,83 @@ with st.sidebar:
         )
 
 
-# ─────────────────────────────────────────────
-# MAIN CONTENT
-# ─────────────────────────────────────────────
 st.markdown("""
 <div class="main-header">
     <div class="main-title">Document <em>Intelligence</em>,<br>Redefined</div>
     <div class="main-subtitle">Semantic analysis · Contextual retrieval · Precision answers</div>
-    <div class="header-rule"></div>
 </div>
 """, unsafe_allow_html=True)
 
-# Stats bar
-doc_count = len(pdf_docs) if pdf_docs else 0
-q_count = len(st.session_state.conversation_history)
+history = st.session_state.conversation_history
+indexed = st.session_state.vector_store is not None
+ready = bool(api_key) and indexed
+
 st.markdown(f"""
 <div class="stats-bar">
     <div class="stat-item">
-        <span class="stat-num">{doc_count}</span>
+        <span class="stat-num">{len(pdf_docs) if pdf_docs else 0}</span>
         <span class="stat-label">Documents Loaded</span>
     </div>
     <div class="stat-item">
-        <span class="stat-num">{q_count}</span>
+        <span class="stat-num">{len(history)}</span>
         <span class="stat-label">Queries This Session</span>
     </div>
     <div class="stat-item">
-        <span class="stat-num">{'Active' if st.session_state.processed else '—'}</span>
+        <span class="stat-num">{'Active' if indexed else '—'}</span>
         <span class="stat-label">Index Status</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
-# ── Query input ──
-st.markdown('<div class="query-wrap"><div class="query-label">◦ Pose your enquiry</div></div>', unsafe_allow_html=True)
 
-prefill = st.session_state.get("prefill_question", "")
-user_question = st.text_input(
-    "",
-    value=prefill,
-    placeholder="What are the key findings in this document?",
-    label_visibility="collapsed",
+for i, (q, a, _, _) in enumerate(history):
+    render_message("user", q, i)
+    render_message("assistant", a, i)
+
+# ── New question: typed in the box, or a clicked suggestion ──
+typed = st.chat_input(
+    "Ask about your documents…" if ready else "Add API key, then Analyse",
+    disabled=not ready,
 )
-# clear prefill after use
-if prefill:
-    st.session_state.prefill_question = ""
+question = typed or st.session_state.pending_question
+st.session_state.pending_question = None
 
-# ── Process query ──
-if user_question and api_key:
-    if not st.session_state.processed:
-        st.warning("Please upload documents and click **Analyse** before submitting a query.")
-    else:
+if question and ready:
+    render_message("user", question, len(history))
+    try:
         with st.spinner("Retrieving insights…"):
-            embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-            new_db = FAISS.load_local("faiss_index", embeddings, allow_dangerous_deserialization=True)
-            docs = new_db.similarity_search(user_question, k=5)
-            chain = get_qa_chain(api_key)
-            response = chain(
-                {"input_documents": docs, "question": user_question},
-                return_only_outputs=True,
-            )
-            answer = response["output_text"]
-
-        # Store in history
-        pdf_names = [p.name for p in pdf_docs] if pdf_docs else []
-        st.session_state.conversation_history.append((
-            user_question,
+            answer = answer_question(api_key, question)
+    except Exception as error:
+        st.error(f"Could not get an answer: {error}")
+    else:
+        history.append((
+            question,
             answer,
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            ", ".join(pdf_names),
+            ", ".join(p.name for p in pdf_docs) if pdf_docs else "",
         ))
-
-        # Render current Q&A
-        render_message("user", user_question)
-        render_message("assistant", answer)
-
-        # Keyword suggestions
         with st.spinner("Generating follow-up suggestions…"):
-            keywords = get_keyword_suggestions(api_key, user_question, answer)
-            st.session_state.last_keywords = keywords
+            st.session_state.last_keywords = get_keyword_suggestions(api_key, question, answer)
+        st.rerun()  # redraw so the counter, export and suggestions are up to date
 
-elif user_question and not api_key:
-    st.warning("Please enter your Google AI API key in the sidebar.")
-
-# ── Keyword chips ──
+# ── Suggested questions ──
 if st.session_state.last_keywords:
-    render_keywords(st.session_state.last_keywords)
-
-# ── Previous exchanges ──
-history = st.session_state.conversation_history
-if len(history) > 1:
-    st.markdown("---")
-    st.markdown('<div style="font-size:.68rem;letter-spacing:.2em;text-transform:uppercase;color:rgba(200,185,140,.3);text-align:center;margin-bottom:1.4rem;">◦ Prior Exchanges</div>', unsafe_allow_html=True)
-    for q, a, ts, pdfs in reversed(history[:-1]):
-        render_message("user", q)
-        render_message("assistant", a)
+    st.markdown('<div class="keywords-title">◦ Suggested Explorations</div>', unsafe_allow_html=True)
+    with st.container(key="chips"):
+        for i, suggestion in enumerate(st.session_state.last_keywords):
+            st.button(
+                suggestion,
+                key=f"kw_{len(history)}_{i}",
+                on_click=queue_question,
+                args=(suggestion,),
+                disabled=not ready,
+            )
 
 # ── Empty state ──
-if not st.session_state.conversation_history and not user_question:
+if not history and not question:
     st.markdown("""
     <div class="empty-state">
-        <span class="empty-icon">◈</span>
-        <div class="empty-text">
-            Upload your documents via the sidebar,<br>
-            click <strong>Analyse</strong>, then pose any question<br>
-            to unlock the intelligence within your corpus.
-        </div>
+        Upload your documents via the sidebar, click <strong>Analyse</strong>,
+        then ask any question about them.
     </div>
     """, unsafe_allow_html=True)
